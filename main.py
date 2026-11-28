@@ -119,6 +119,17 @@ async def on_app_command_error(interaction: discord.Interaction, error: app_comm
     elif isinstance(error, app_commands.CheckFailure):
         embed = make_embed("🚫 Access Denied", "This command is restricted.", EMBED_COLOR_DANGER)
         await interaction.response.send_message(embed=embed, ephemeral=True)
+    elif isinstance(error, app_commands.TransformerError):
+        embed = make_embed(
+            "❓ Member Not Found",
+            "Couldn't find that member. Start typing their name and **select them from the "
+            "dropdown list** that appears above the keyboard — don't type the full name/tag and submit it directly.",
+            EMBED_COLOR_WARN
+        )
+        if interaction.response.is_done():
+            await interaction.followup.send(embed=embed, ephemeral=True)
+        else:
+            await interaction.response.send_message(embed=embed, ephemeral=True)
     else:
         embed = make_embed("⚠️ Error", f"Something went wrong: `{error}`", EMBED_COLOR_WARN)
         if interaction.response.is_done():
