@@ -2,10 +2,12 @@ import os
 import json
 import asyncio
 import datetime
+import threading
 
 import discord
 from discord import app_commands
 from discord.ext import commands
+from flask import Flask
 
 # ============================================================
 # CONFIG
@@ -19,6 +21,35 @@ EMBED_COLOR_WARN = discord.Color.orange()
 EMBED_COLOR_DANGER = discord.Color.red()
 EMBED_COLOR_SEVERE = discord.Color.dark_red()
 EMBED_COLOR_INFO = discord.Color.blurple()
+
+# ============================================================
+# KEEP-ALIVE WEB SERVER
+# Render's free tier only offers "Web Service" plans, which require
+# something listening on an HTTP port. This tiny Flask server exists
+# ONLY to satisfy that requirement — it has nothing to do with the bot's
+# actual function. Pair it with an external uptime pinger (e.g. UptimeRobot,
+# cron-job.org) hitting your Render URL every 5–10 minutes, or Render will
+# still spin the service down after ~15 minutes of no HTTP traffic and the
+# bot will go offline until the next request wakes it back up.
+# ============================================================
+app = Flask(__name__)
+
+
+@app.route("/")
+def home():
+    return "SFZ bot is alive."
+
+
+def run_web_server():
+    port = int(os.getenv("PORT", 10000))  # Render injects PORT automatically
+    app.run(host="0.0.0.0", port=port)
+
+
+def keep_alive():
+    thread = threading.Thread(target=run_web_server)
+    thread.daemon = True
+    thread.start()
+
 
 # ============================================================
 # PERSISTENCE (hardban records)
@@ -313,4 +344,5 @@ async def purge(interaction: discord.Interaction, amount: app_commands.Range[int
 if __name__ == "__main__":
     if not TOKEN:
         raise RuntimeError("DISCORD_TOKEN environment variable is not set.")
+    keep_alive()
     bot.run(TOKEN)
