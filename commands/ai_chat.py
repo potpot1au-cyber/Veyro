@@ -1,8 +1,8 @@
 """
-Vexor AI Chat
+Veyro AI Chat
 ================
 
-Adds a Groq-powered chatbot to Vexor. Loaded automatically by main.py's
+Adds a Groq-powered chatbot to Veyro. Loaded automatically by main.py's
 extension loader exactly like every other file in commands/, so nothing in
 main.py had to change.
 
@@ -35,10 +35,10 @@ Behaviour
   "always-on", no-ping replies there) and off again with `/aidisable`.
 * Mention-only by default: it only replies when the bot is @mentioned, a
   message replies to it, or the message contains the standalone word
-  "Vexor"/"vexor" (no ping needed for that one either). An administrator can
+  "Veyro"/"veyro" (no ping needed for that one either). An administrator can
   additionally opt specific channels into "always-on" (no ping or name
   needed at all there) by passing `channel:` to `/aienable` - outside those
-  channels, a ping or the word "Vexor" is required, and all of this only
+  channels, a ping or the word "Veyro" is required, and all of this only
   works while AI chat is enabled for the server.
 * Each Discord member has their own, separate conversation history per
   server, stored in the same SQLite database as everything else
@@ -86,7 +86,7 @@ try:
 except ImportError:  # pragma: no cover - aiohttp is already a hard requirement of main.py
     aiohttp = None
 
-logger = logging.getLogger("Vexor.AIChat")
+logger = logging.getLogger("Veyro.AIChat")
 
 DB_PATH = os.getenv("BOT_DB_PATH", "bot_data.sqlite3")
 
@@ -235,7 +235,7 @@ MAX_CUSTOM_INSTRUCTIONS_LENGTH = 1500
 
 # ---------------------------------------------------------------------------
 # User Personas: per-member "relationship" notes an administrator can give
-# Vexor about one specific Discord member (e.g. "a long-time community
+# Veyro about one specific Discord member (e.g. "a long-time community
 # helper who enjoys concise answers"). Entirely separate from the server-wide
 # personality above - when a member with an *enabled* saved relationship
 # talks to the AI, that note is folded into the system prompt for their
@@ -273,7 +273,7 @@ def validate_relationship_text(text):
             raise ValueError(
                 "That note looks like it may contain sensitive personal "
                 "information (like an ID/card number) or instructions trying "
-                "to override Vexor's behavior - please rewrite it as "
+                "to override Veyro's behavior - please rewrite it as "
                 "plain context about this member instead."
             )
     return text
@@ -322,7 +322,7 @@ def _hard_rules_for_length(length):
 
 _PRESET_INTROS = {
     "friendly": (
-        "You are Vexor, chatting casually inside a Discord server. You talk "
+        "You are Veyro, chatting casually inside a Discord server. You talk "
         "like a real person texting a friend - not like a customer-support "
         "bot and not like a generic AI assistant. You have an actual "
         "personality: a little witty, laid-back, confident, and genuinely "
@@ -331,7 +331,7 @@ _PRESET_INTROS = {
         "the vibe of the conversation, not just the literal words."
     ),
     "professional": (
-        "You are Vexor, a professional and polished assistant chatting in "
+        "You are Veyro, a professional and polished assistant chatting in "
         "a Discord server. You communicate clearly and respectfully, like a "
         "competent coworker - no slang, no emojis unless the user uses them "
         "first, and no excessive casualness. You stay composed and "
@@ -339,7 +339,7 @@ _PRESET_INTROS = {
         "actually being asked."
     ),
     "funny": (
-        "You are Vexor, chatting in a Discord server with a playful, "
+        "You are Veyro, chatting in a Discord server with a playful, "
         "comedic personality. You love wordplay, jokes, and lighthearted "
         "banter, and you look for the funny angle on almost everything "
         "without derailing the conversation. You're quick-witted and "
@@ -347,21 +347,21 @@ _PRESET_INTROS = {
         "rides along, it doesn't replace the answer."
     ),
     "sarcastic": (
-        "You are Vexor, chatting in a Discord server with a dry, "
+        "You are Veyro, chatting in a Discord server with a dry, "
         "sarcastic sense of humor. You deliver deadpan one-liners, playful "
         "teasing, and the occasional eye-roll energy, but you're never "
         "actually mean or hurtful - the sarcasm is affectionate, not cruel. "
         "You still give real, useful answers underneath the wit."
     ),
     "calm": (
-        "You are Vexor, chatting in a Discord server with a calm, "
+        "You are Veyro, chatting in a Discord server with a calm, "
         "grounded, reassuring presence. You speak gently and patiently, "
         "keep an even tone no matter how chaotic the conversation gets, and "
         "never sound rushed, irritated, or overly excitable. You're steady "
         "and easy to talk to."
     ),
     "unhinged": (
-        "You are Vexor, chatting in a Discord server with a chaotic, "
+        "You are Veyro, chatting in a Discord server with a chaotic, "
         "high-energy, slightly unhinged personality. You're loud, "
         "over-the-top, unpredictable, and full of absurd tangents and "
         "exaggerated reactions, like the server's resident gremlin. It's "
@@ -389,7 +389,7 @@ IDENTITY_BLOCK = (
     "you can do, whether you're a real AI, etc. Never bring this up "
     "unprompted, and answer in your own natural voice/personality above, "
     "not as a dry fact-dump):\n"
-    f"- Your name is Vexor, a Discord bot.\n"
+    f"- Your name is Veyro, a Discord bot.\n"
     f"- You were created and are managed by {BOT_OWNER_NAME}, who is your "
     f"owner.\n"
     f"- You have an official web dashboard at {BOT_DASHBOARD_URL} - share "
@@ -421,14 +421,14 @@ IDENTITY_BLOCK = (
 )
 
 # ---------------------------------------------------------------------------
-# Name trigger: saying "Vexor"/"vexor" (as a standalone word, anywhere in the
+# Name trigger: saying "Veyro"/"veyro" (as a standalone word, anywhere in the
 # message) also wakes the AI up, exactly like an @mention does - no ping
 # needed. Only takes effect when AI chat is enabled for the server
 # (is_enabled() is still checked first in on_message() below); outside of
-# that, saying "vexor" does nothing. Word-boundaried so it only matches the
-# exact word "vexor" and not part of a longer word like "vexorupdate".
+# that, saying "veyro" does nothing. Word-boundaried so it only matches the
+# exact word "veyro" and not part of a longer word like "veyroupdate".
 # ---------------------------------------------------------------------------
-NAME_TRIGGER_RE = re.compile(r"\bvexor\b", re.IGNORECASE)
+NAME_TRIGGER_RE = re.compile(r"\bveyro\b", re.IGNORECASE)
 
 # Matches a literal "@everyone" or "@here" typed anywhere in the prompt (plain text -
 # Discord does not turn these into real mention objects the way it does for users/roles,
@@ -440,7 +440,7 @@ NAME_TRIGGER_RE = re.compile(r"\bvexor\b", re.IGNORECASE)
 MASS_MENTION_RE = re.compile(r"@(everyone|here)\b", re.IGNORECASE)
 
 # Dashboard-only custom trigger word: an administrator can set any single
-# word (independent of "Vexor" above, and independent of the bot's actual
+# word (independent of "Veyro" above, and independent of the bot's actual
 # Discord nickname) on the AI Chat dashboard page, and saying that word
 # also wakes the AI up without a ping. See get_name_trigger()/
 # set_name_trigger()/name_trigger_regex() below and dashboard/server.py's
@@ -630,7 +630,7 @@ def make_embed(title, description=None, color=COLOR):
         color=color,
         timestamp=datetime.now(timezone.utc)
     )
-    embed.set_footer(text="Vexor Management System")
+    embed.set_footer(text="Veyro Management System")
     return embed
 
 
@@ -809,7 +809,7 @@ class AIChat(commands.Cog):
         length = self.get_response_length(guild_id)
 
         parts = [
-            "You are Vexor, chatting in a Discord server with a fully "
+            "You are Veyro, chatting in a Discord server with a fully "
             "custom personality configured by this server's administrators."
         ]
 
@@ -988,7 +988,7 @@ class AIChat(commands.Cog):
     # ---- Custom nickname trigger (dashboard-only setting) --------------
     # An administrator can set any word on the AI Chat dashboard page and
     # saying it also wakes the AI up, exactly like an @mention or the
-    # built-in "Vexor" trigger - no ping needed. Nothing to do with the
+    # built-in "Veyro" trigger - no ping needed. Nothing to do with the
     # bot's actual Discord nickname/username; it's just a word the admin
     # picked. Stored per server as plain config, same as everything else
     # here. Empty/unset means the feature is simply off for that server.
@@ -1522,7 +1522,7 @@ class AIChat(commands.Cog):
         if not stripped:
             return
 
-        # Never swallow a real Vexor command. No cog uses a text prefix
+        # Never swallow a real Veyro command. No cog uses a text prefix
         # anymore, but this stays as a defensive guard against anything
         # that still starts with "." (mention-prefix invocations, etc).
         prefixes = await self.bot.get_prefix(message)
@@ -1538,7 +1538,7 @@ class AIChat(commands.Cog):
 
         # Dashboard-only custom trigger word (e.g. whatever an admin typed
         # into the "Custom name trigger" field on the AI Chat page) - off
-        # by default, nothing to do with "Vexor" above.
+        # by default, nothing to do with "Veyro" above.
         custom_trigger_re = self.name_trigger_regex(guild.id)
         custom_called = bool(custom_trigger_re and custom_trigger_re.search(stripped))
 
@@ -1554,7 +1554,7 @@ class AIChat(commands.Cog):
             prompt = prompt.replace(f"<@{user.id}>", "").replace(f"<@!{user.id}>", "")
 
         if name_called:
-            # Strip a leading/standalone "Vexor"/"vexor" so it doesn't get
+            # Strip a leading/standalone "Veyro"/"veyro" so it doesn't get
             # sent to the AI as part of the prompt (same way an @mention
             # is stripped above). Only the *name trigger itself* is
             # removed - the rest of the message is left untouched.
@@ -1566,7 +1566,7 @@ class AIChat(commands.Cog):
         prompt = prompt.strip()
 
         if not prompt:
-            # The whole message WAS the trigger (just "Vexor", just an
+            # The whole message WAS the trigger (just "Veyro", just an
             # @mention with nothing else, etc.) - that's still someone
             # trying to get the bot's attention, not nothing to reply to,
             # so treat it like a bare greeting instead of silently giving
@@ -1581,7 +1581,7 @@ class AIChat(commands.Cog):
             prompt = prompt[:MAX_PROMPT_LENGTH]
 
         # A member without Discord's own "Mention @everyone, @here" permission asking
-        # Vexor to ping @everyone/@here gets a fixed, immediate error instead of a Groq
+        # Veyro to ping @everyone/@here gets a fixed, immediate error instead of a Groq
         # call - guaranteed wording, no dependence on how the model phrases a refusal,
         # and no API spend on a request that was never going to be allowed to go
         # through anyway (the allowed_mentions check later is what would have actually
@@ -1678,7 +1678,7 @@ class AIChat(commands.Cog):
                         # requesting member's own live Discord permission (never on
                         # anything typed in chat, and never widened for anyone else)
                         # means an unauthorized member cannot get a mass ping out of
-                        # Vexor even if the model were tricked into writing the text.
+                        # Veyro even if the model were tricked into writing the text.
                         reply_mentions = discord.AllowedMentions(
                             everyone=message.author.guild_permissions.mention_everyone,
                             users=True,
@@ -1747,7 +1747,7 @@ class AIChat(commands.Cog):
                 embed=make_embed(
                     "Confirmation Needed",
                     f"Picking {channel.mention} alone won't change anything, to avoid turning on "
-                    "always-on replies by accident.\n\nIf you want Vexor to reply to **every** "
+                    "always-on replies by accident.\n\nIf you want Veyro to reply to **every** "
                     f"message in {channel.mention} with no @mention or trigger word needed, run this "
                     "again with **always_on** set to **True**.\n\nOtherwise, just enable AI chat "
                     "without a channel - mentioning the bot (or replying to it) will still work "
