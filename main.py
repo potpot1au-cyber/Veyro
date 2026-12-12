@@ -211,6 +211,76 @@ async def health_handler(reader, writer):
             pass
 
 
+async def rate_limit_backoff_handler(reader, writer):
+    """Minimal HTTP responder used only while waiting out Discord's
+    startup rate-limit block (see the bottom of this file). Makes no
+    Discord API calls of any kind - its only job is to keep something
+    listening on Render's $PORT so the platform doesn't treat this
+    process as crashed and restart it before the wait is over."""
+    try:
+        request = await asyncio.wait_for(reader.readline(), timeout=5)
+
+        if not request:
+            return
+
+        while True:
+            line = await asyncio.wait_for(reader.readline(), timeout=5)
+
+            if line in (b"\r\n", b"\n", b""):
+                break
+
+        body = (
+            "Veyro is waiting out a temporary Discord rate-limit block "
+            "before reconnecting. This is expected and resolves itself; "
+            "no action is needed."
+        ).encode()
+
+        response = (
+            b"HTTP/1.1 503 Service Unavailable\r\n"
+            b"Content-Type: text/plain; charset=utf-8\r\n"
+            + f"Content-Length: {len(body)}\r\n".encode()
+            + b"Connection: close\r\n\r\n"
+            + body
+        )
+
+        writer.write(response)
+        await writer.drain()
+
+    except Exception:
+        pass
+
+    finally:
+        writer.close()
+
+        try:
+            await writer.wait_closed()
+        except Exception:
+            pass
+
+
+async def serve_rate_limit_backoff(seconds):
+    """Keeps a listener on $PORT for `seconds` so Render's health check
+    keeps passing while Discord's startup rate-limit block is waited out
+    (see the bottom of this file for why that matters)."""
+    server = await asyncio.start_server(
+        rate_limit_backoff_handler,
+        host="0.0.0.0",
+        port=PORT
+    )
+
+    logger.info(
+        "Rate-limit backoff listener on port %s (Render health check "
+        "will keep passing during the wait).",
+        PORT
+    )
+
+    async with server:
+        await asyncio.sleep(seconds)
+
+    server.close()
+    await server.wait_closed()
+
+
 # ============================================================
 # SLASH COMMAND SYNCHRONIZATION HELPERS
 # ============================================================
@@ -2681,11 +2751,23 @@ if __name__ == "__main__":
             # throws another connection attempt at Discord while the block
             # is still active, which both fails again and resets how long
             # the block lasts - a crash-restart loop can keep this going
-            # indefinitely. Sleeping here first (a plain blocking sleep,
-            # since the bot's event loop is already gone at this point)
-            # guarantees real time passes before the process exits, so an
-            # auto-restarting host gives the block a genuine chance to
-            # clear instead of immediately re-triggering it.
+            # indefinitely.
+            #
+            # This failure happens during bot.run()'s login, which is
+            # BEFORE setup_hook() ever runs - so the dashboard/health web
+            # server that normally binds to Render's $PORT was never
+            # started. On a Render "web service", nothing answering on
+            # $PORT is itself treated as a crashed/unhealthy instance, so
+            # Render was restarting this process in the middle of the old
+            # plain time.sleep(300) wait below - well before the 300
+            # seconds was up - which threw a brand new connection attempt
+            # at Discord while the block was still active and retriggered
+            # it. That compounding restart, not anything in the bot's own
+            # command/event code, is why this kept recurring. Keeping a
+            # minimal listener on $PORT for the full wait (answering with
+            # a 503 that explains why, making zero Discord API calls) lets
+            # Render's health check keep passing so it leaves the process
+            # alone long enough for Discord's block to actually clear.
             logger.critical(
                 "Discord is temporarily blocking this bot from connecting "
                 "at all, for exceeding the global rate limit (see "
@@ -2695,6 +2777,21 @@ if __name__ == "__main__":
                 STARTUP_RATE_LIMIT_BACKOFF_SECONDS
             )
 
-            time.sleep(STARTUP_RATE_LIMIT_BACKOFF_SECONDS)
+            try:
+                asyncio.run(
+                    serve_rate_limit_backoff(STARTUP_RATE_LIMIT_BACKOFF_SECONDS)
+                )
+            except Exception:
+                # The wait itself must never be skipped just because this
+                # fallback listener failed to start (e.g. the port is
+                # already in use for some reason) - fall back to the
+                # plain blocking sleep so the backoff still happens.
+                logger.exception(
+                    "Could not keep a listener on port %s during the "
+                    "rate-limit backoff; waiting without one.",
+                    PORT
+                )
+
+                time.sleep(STARTUP_RATE_LIMIT_BACKOFF_SECONDS)
 
         raise
