@@ -1,2 +1,5 @@
 discord.py>=2.4.0
-flask>=3.0.0
+aiohttp
+python-dotenv
+matplotlib
+psutil
