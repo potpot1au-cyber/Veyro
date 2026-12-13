@@ -651,9 +651,36 @@ class TicketSelect(discord.ui.Select):
                 )
                 return
 
-        await interaction.response.send_modal(
-            TicketModal(category_key)
-        )
+        try:
+            await interaction.response.send_modal(
+                TicketModal(category_key)
+            )
+
+        except discord.HTTPException:
+            # Most often Discord's edge temporarily rejecting the request
+            # (e.g. a Cloudflare-level 429 unrelated to this bot's own
+            # traffic) rather than anything wrong with the ticket itself.
+            # Silently dropping it here left the user staring at a dropdown
+            # that visibly did nothing, with no indication it failed or
+            # that retrying might help.
+            logger.exception(
+                "Could not open ticket modal for %s in guild %s.",
+                interaction.user.id,
+                interaction.guild_id
+            )
+
+            if not interaction.response.is_done():
+                try:
+                    await interaction.response.send_message(
+                        "Something went wrong opening that ticket form. "
+                        "Please try again in a moment.",
+                        ephemeral=True
+                    )
+                except discord.HTTPException:
+                    logger.exception(
+                        "Could not even send the ticket-modal failure "
+                        "message."
+                    )
 
 
 class TicketPanelView(discord.ui.View):
