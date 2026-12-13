@@ -2858,9 +2858,27 @@ class Leveling(commands.Cog):
                     await channel.send(embed=embed)
 
                 except discord.HTTPException:
-                    log.exception(
-                        "Level-up announcement failed."
+                    # Often a transient edge-level block (e.g. a shared-IP
+                    # Cloudflare 429) rather than a real, lasting failure.
+                    # Unlike an interaction response, a plain channel.send()
+                    # isn't bound to a short response window, so one short
+                    # wait-and-retry can recover from a block that has
+                    # already cleared by the time we try again.
+                    log.warning(
+                        "Level-up announcement failed; retrying once "
+                        "after a short delay.",
+                        exc_info=True
                     )
+
+                    await asyncio.sleep(5)
+
+                    try:
+                        await channel.send(embed=embed)
+
+                    except discord.HTTPException:
+                        log.exception(
+                            "Level-up announcement failed on retry."
+                        )
 
     # -----------------------------------------------------
     # MEMBER DASHBOARD
