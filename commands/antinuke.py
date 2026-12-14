@@ -1399,7 +1399,7 @@ class VeyroAntiNuke(commands.Cog):
             return
         view = MainPanelView(self, interaction.guild.id)
         await interaction.response.send_message(
-            embed=build_overview_embed(interaction.guild), view=view, ephemeral=True
+            embed=build_overview_embed(interaction.guild), view=view
         )
 
     async def do_status(self, interaction: discord.Interaction):
