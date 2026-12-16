@@ -32,12 +32,22 @@ Design choices worth calling out:
   so a false positive can be undone with /antinuke restore. Ban/kick/
   timeout-only/roles-only are all available per module or as the server
   default for servers that want the harsher behaviour instead.
+* Trust can be granted to individual users AND to roles: a per-server
+  ExtraOwner or Whitelist entry can be a specific member, or a role —
+  anyone currently holding that role is treated the same way. An
+  ExtraOwner role grants every holder full Security Control Center
+  access (equal to the server owner) and punishment-exemption; a
+  Whitelist role only grants punishment-exemption, not panel access.
+  Role membership is checked live against the member's current roles
+  each time, so promoting/demoting someone is as simple as adding or
+  removing the role in Discord — no antinuke command needed.
 * Four levels of trust: the real bot owner (discord.py's own is_owner),
   the Discord server owner, per-server "ExtraOwners" (trusted staff the
   server owner promotes to full Veyro security control without needing
-  Administrator), and a plain trusted-user whitelist (exempt from being
-  acted on, but not able to change configuration). All four are exempt
-  from ever being punished by this system.
+  Administrator — by user or by role), and a plain trusted whitelist
+  (exempt from being acted on, but not able to change configuration —
+  also by user or by role). All four are exempt from ever being
+  punished by this system.
 * Deleted channels and roles are recreated where Discord actually allows
   it (name, type, overwrites/permissions, position, voice/forum/stage
   settings). Kicked/banned members, deleted webhooks and deleted emoji/
@@ -259,6 +269,22 @@ def initialize_database():
                 PRIMARY KEY (guild_id, user_id)
             );
 
+            CREATE TABLE IF NOT EXISTS antinuke_whitelist_roles (
+                guild_id INTEGER NOT NULL,
+                role_id INTEGER NOT NULL,
+                added_by INTEGER,
+                added_at TEXT NOT NULL,
+                PRIMARY KEY (guild_id, role_id)
+            );
+
+            CREATE TABLE IF NOT EXISTS antinuke_extra_owner_roles (
+                guild_id INTEGER NOT NULL,
+                role_id INTEGER NOT NULL,
+                added_by INTEGER,
+                added_at TEXT NOT NULL,
+                PRIMARY KEY (guild_id, role_id)
+            );
+
             CREATE TABLE IF NOT EXISTS antinuke_incidents (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 guild_id INTEGER NOT NULL,
@@ -401,6 +427,8 @@ def set_module_punishment(guild_id, module, punishment):
         )
 
 
+# ---- per-user whitelist ----------------------------------------------------
+
 def add_whitelist(guild_id, user_id, added_by):
     with _db() as db:
         db.execute(
@@ -425,13 +453,65 @@ def list_whitelist(guild_id):
         ).fetchall()]
 
 
-def is_whitelisted(guild_id, user_id):
+def is_whitelisted_user(guild_id, user_id):
     with _db() as db:
         return db.execute(
             "SELECT 1 FROM antinuke_whitelist WHERE guild_id = ? AND user_id = ?",
             (guild_id, user_id),
         ).fetchone() is not None
 
+
+# ---- per-role whitelist ------------------------------------------------
+
+def add_whitelist_role(guild_id, role_id, added_by):
+    with _db() as db:
+        db.execute(
+            "INSERT OR REPLACE INTO antinuke_whitelist_roles (guild_id, role_id, added_by, added_at) "
+            "VALUES (?, ?, ?, ?)",
+            (guild_id, role_id, added_by, datetime.now(timezone.utc).isoformat()),
+        )
+
+
+def remove_whitelist_role(guild_id, role_id):
+    with _db() as db:
+        db.execute(
+            "DELETE FROM antinuke_whitelist_roles WHERE guild_id = ? AND role_id = ?",
+            (guild_id, role_id),
+        )
+
+
+def list_whitelist_roles(guild_id):
+    with _db() as db:
+        return [row["role_id"] for row in db.execute(
+            "SELECT role_id FROM antinuke_whitelist_roles WHERE guild_id = ?", (guild_id,)
+        ).fetchall()]
+
+
+def is_whitelisted_role(guild_id, role_id):
+    with _db() as db:
+        return db.execute(
+            "SELECT 1 FROM antinuke_whitelist_roles WHERE guild_id = ? AND role_id = ?",
+            (guild_id, role_id),
+        ).fetchone() is not None
+
+
+def is_whitelisted(guild, user_id):
+    """True if the user is individually whitelisted, OR currently holds a
+    role that has been whitelisted. Accepts a discord.Guild so member role
+    ids can be checked live (no need to keep role membership in sync)."""
+    if is_whitelisted_user(guild.id, user_id):
+        return True
+    role_ids = list_whitelist_roles(guild.id)
+    if not role_ids:
+        return False
+    member = guild.get_member(user_id)
+    if member is None:
+        return False
+    member_role_ids = {role.id for role in member.roles}
+    return any(rid in member_role_ids for rid in role_ids)
+
+
+# ---- per-user ExtraOwners ----------------------------------------------
 
 def add_extra_owner(guild_id, user_id, added_by):
     with _db() as db:
@@ -457,12 +537,64 @@ def list_extra_owners(guild_id):
         ).fetchall()]
 
 
-def is_extra_owner(guild_id, user_id):
+def is_extra_owner_user(guild_id, user_id):
     with _db() as db:
         return db.execute(
             "SELECT 1 FROM antinuke_extra_owners WHERE guild_id = ? AND user_id = ?",
             (guild_id, user_id),
         ).fetchone() is not None
+
+
+# ---- per-role ExtraOwners ------------------------------------------------
+
+def add_extra_owner_role(guild_id, role_id, added_by):
+    with _db() as db:
+        db.execute(
+            "INSERT OR REPLACE INTO antinuke_extra_owner_roles (guild_id, role_id, added_by, added_at) "
+            "VALUES (?, ?, ?, ?)",
+            (guild_id, role_id, added_by, datetime.now(timezone.utc).isoformat()),
+        )
+
+
+def remove_extra_owner_role(guild_id, role_id):
+    with _db() as db:
+        db.execute(
+            "DELETE FROM antinuke_extra_owner_roles WHERE guild_id = ? AND role_id = ?",
+            (guild_id, role_id),
+        )
+
+
+def list_extra_owner_roles(guild_id):
+    with _db() as db:
+        return [row["role_id"] for row in db.execute(
+            "SELECT role_id FROM antinuke_extra_owner_roles WHERE guild_id = ?", (guild_id,)
+        ).fetchall()]
+
+
+def is_extra_owner_role(guild_id, role_id):
+    with _db() as db:
+        return db.execute(
+            "SELECT 1 FROM antinuke_extra_owner_roles WHERE guild_id = ? AND role_id = ?",
+            (guild_id, role_id),
+        ).fetchone() is not None
+
+
+def is_extra_owner(guild, user_id):
+    """True if the user is individually an ExtraOwner, OR currently holds
+    a role that has been granted ExtraOwner. A role ExtraOwner gets the
+    exact same rights as a user ExtraOwner: full panel/config access plus
+    punishment-exemption. Accepts a discord.Guild so role membership is
+    always checked live against the member's current roles."""
+    if is_extra_owner_user(guild.id, user_id):
+        return True
+    role_ids = list_extra_owner_roles(guild.id)
+    if not role_ids:
+        return False
+    member = guild.get_member(user_id)
+    if member is None:
+        return False
+    member_role_ids = {role.id for role in member.roles}
+    return any(rid in member_role_ids for rid in role_ids)
 
 
 def record_incident(guild_id, module, actor_id, actor_name, target_id, detail,
@@ -660,9 +792,9 @@ class VeyroAntiNuke(commands.Cog):
                 return True
         except Exception:
             pass
-        if is_extra_owner(guild.id, user_id):
+        if is_extra_owner(guild, user_id):
             return True
-        if is_whitelisted(guild.id, user_id):
+        if is_whitelisted(guild, user_id):
             return True
         return False
 
@@ -678,9 +810,9 @@ class VeyroAntiNuke(commands.Cog):
             pass
         if user.id == guild.owner_id:
             return True
-        if is_extra_owner(guild.id, user.id):
+        if is_extra_owner(guild, user.id):
             return True
-        if is_whitelisted(guild.id, user.id):
+        if is_whitelisted(guild, user.id):
             return True
         return False
 
@@ -1666,16 +1798,18 @@ class MainPanelView(BasePanelView):
 
     async def on_manage_whitelist(self, interaction: discord.Interaction):
         await interaction.response.send_message(
-            "🧑‍🤝‍🧑 **Trusted Whitelist** — pick members to add or remove. "
-            "Whitelisted members can never be punished by Veyro's anti-nuke system.",
+            "🧑‍🤝‍🧑 **Trusted Whitelist** — pick members or roles to add or remove. "
+            "Whitelisted members (or anyone currently holding a whitelisted role) can never be "
+            "punished by Veyro's anti-nuke system.",
             view=WhitelistManageView(self.cog, self.guild_id),
             ephemeral=True,
         )
 
     async def on_manage_extra_owners(self, interaction: discord.Interaction):
         await interaction.response.send_message(
-            "👑 **ExtraOwners** — pick members to grant or revoke full Security Control Center access "
-            "(equal to the server owner, for Veyro's anti-nuke system only).",
+            "👑 **ExtraOwners** — pick members or roles to grant or revoke full Security Control Center "
+            "access (equal to the server owner, for Veyro's anti-nuke system only). Anyone currently "
+            "holding an ExtraOwner role gets the same access as an individually-added ExtraOwner.",
             view=ExtraOwnerManageView(self.cog, self.guild_id),
             ephemeral=True,
         )
@@ -1827,11 +1961,37 @@ class WhitelistRemoveSelect(discord.ui.UserSelect):
         await interaction.response.edit_message(content=f"✅ Removed from whitelist: {names}", view=self.parent_view)
 
 
+class WhitelistRoleAddSelect(discord.ui.RoleSelect):
+    def __init__(self, parent):
+        self.parent_view = parent
+        super().__init__(placeholder="➕ Add role(s) to the whitelist…", min_values=1, max_values=5)
+
+    async def callback(self, interaction: discord.Interaction):
+        for role in self.values:
+            add_whitelist_role(self.parent_view.guild_id, role.id, interaction.user.id)
+        names = ", ".join(role.mention for role in self.values)
+        await interaction.response.edit_message(content=f"✅ Added role(s) to whitelist: {names}", view=self.parent_view)
+
+
+class WhitelistRoleRemoveSelect(discord.ui.RoleSelect):
+    def __init__(self, parent):
+        self.parent_view = parent
+        super().__init__(placeholder="➖ Remove role(s) from the whitelist…", min_values=1, max_values=10)
+
+    async def callback(self, interaction: discord.Interaction):
+        for role in self.values:
+            remove_whitelist_role(self.parent_view.guild_id, role.id)
+        names = ", ".join(role.mention for role in self.values)
+        await interaction.response.edit_message(content=f"✅ Removed role(s) from whitelist: {names}", view=self.parent_view)
+
+
 class WhitelistManageView(BasePanelView):
     def __init__(self, cog, guild_id):
         super().__init__(cog, guild_id, timeout=180)
         self.add_item(WhitelistAddSelect(self))
         self.add_item(WhitelistRemoveSelect(self))
+        self.add_item(WhitelistRoleAddSelect(self))
+        self.add_item(WhitelistRoleRemoveSelect(self))
 
 
 class ExtraOwnerAddSelect(discord.ui.UserSelect):
@@ -1858,11 +2018,37 @@ class ExtraOwnerRemoveSelect(discord.ui.UserSelect):
         await interaction.response.edit_message(content=f"✅ Revoked ExtraOwner access from: {names}", view=self.parent_view)
 
 
+class ExtraOwnerRoleAddSelect(discord.ui.RoleSelect):
+    def __init__(self, parent):
+        self.parent_view = parent
+        super().__init__(placeholder="➕ Grant ExtraOwner access to role(s)…", min_values=1, max_values=3)
+
+    async def callback(self, interaction: discord.Interaction):
+        for role in self.values:
+            add_extra_owner_role(self.parent_view.guild_id, role.id, interaction.user.id)
+        names = ", ".join(role.mention for role in self.values)
+        await interaction.response.edit_message(content=f"✅ Granted ExtraOwner access to role(s): {names}", view=self.parent_view)
+
+
+class ExtraOwnerRoleRemoveSelect(discord.ui.RoleSelect):
+    def __init__(self, parent):
+        self.parent_view = parent
+        super().__init__(placeholder="➖ Revoke ExtraOwner access from role(s)…", min_values=1, max_values=10)
+
+    async def callback(self, interaction: discord.Interaction):
+        for role in self.values:
+            remove_extra_owner_role(self.parent_view.guild_id, role.id)
+        names = ", ".join(role.mention for role in self.values)
+        await interaction.response.edit_message(content=f"✅ Revoked ExtraOwner access from role(s): {names}", view=self.parent_view)
+
+
 class ExtraOwnerManageView(BasePanelView):
     def __init__(self, cog, guild_id):
         super().__init__(cog, guild_id, timeout=180)
         self.add_item(ExtraOwnerAddSelect(self))
         self.add_item(ExtraOwnerRemoveSelect(self))
+        self.add_item(ExtraOwnerRoleAddSelect(self))
+        self.add_item(ExtraOwnerRoleRemoveSelect(self))
 
 
 class ThresholdModal(discord.ui.Modal):
