@@ -680,16 +680,12 @@ class VeyroAntiNuke(commands.Cog):
             return True
         if is_extra_owner(guild.id, user.id):
             return True
-        if isinstance(user, discord.Member) and user.guild_permissions.administrator:
+        if is_whitelisted(guild.id, user.id):
             return True
         return False
 
     async def deny_message(self, interaction: discord.Interaction):
-        text = (
-            "🟣 You are not authorized to manage Veyro's Security Control Center.\n"
-            "This requires server Administrator permission, the server owner, a Veyro "
-            "ExtraOwner, or the bot owner."
-        )
+        text = "🟣 your not extraowner or whitelisted"
         if interaction.response.is_done():
             await interaction.followup.send(text, ephemeral=True)
         else:
