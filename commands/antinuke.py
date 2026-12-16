@@ -6,17 +6,24 @@ An original, from-scratch server-protection system for Veyro. It watches
 Discord's own audit log stream (on_audit_log_entry_create — a single
 per-entry gateway event, not manual audit-log polling, which keeps this
 module gentle on rate limits) plus a small set of extra listeners, and
-reacts automatically when someone performs a destructive, burst-pattern
-action a trusted admin did not sanction.
+reacts automatically when someone performs a destructive action a trusted
+admin did not sanction.
 
 Design choices worth calling out:
 
 * Nothing is protected until an admin turns it on. Every one of the 23
   protection modules below starts disabled per server, grouped into five
   categories, each independently configurable (enable/disable, trigger
-  threshold, punishment). This is the main false-positive guard: a single
-  legitimate channel edit or role tweak never gets punished on its own —
-  only a burst of them, inside a configurable time window, does.
+  threshold, punishment).
+* Every module defaults to triggering on the very first matching action
+  (threshold_count=1 within threshold_seconds=1) rather than waiting for
+  a burst. This is an explicit choice: a single unauthorized channel
+  delete, ban, role grant, etc. is punished immediately rather than
+  requiring a repeat. Because of this, routine single-action admin work
+  (one channel edit, one role rename, etc.) done by anyone who is not
+  exempt (owner/ExtraOwner/whitelist) will also be punished — thresholds
+  can be widened per-module from the panel (/antinuke panel -> category ->
+  Set Threshold) for servers that want burst-only detection back.
 * The default punishment is NOT an instant ban. It strips every role the
   bot can manage from the offending account and times it out for an hour.
   That neutralises an attacker immediately (no more manage-roles/
@@ -119,32 +126,40 @@ SENSITIVE_GUILD_ATTRS = (
 
 # ------------------------------------------------------------
 # Module registry — 23 protection modules across 5 categories.
+#
+# Every module defaults to count=1 / seconds=1: the very first matching
+# action from a non-exempt actor triggers the configured punishment. This
+# was changed from the original burst-threshold defaults (e.g. 3 actions
+# in 10s) at the server owner's explicit request, trading the "ignore a
+# single legitimate action" false-positive guard for instant response to
+# a single unauthorized action. Individual servers can widen any module's
+# threshold back up from /antinuke panel -> category -> Set Threshold.
 # ------------------------------------------------------------
 
 MODULE_DEFS = {
-    "anti_ban":               {"label": "Anti-Ban",                 "count": 3, "seconds": 10},
-    "anti_unban":              {"label": "Anti-Unban",               "count": 3, "seconds": 10},
-    "anti_kick":               {"label": "Anti-Kick",                "count": 3, "seconds": 10},
-    "anti_bot":                {"label": "Anti-Bot",                 "count": 1, "seconds": 5},
-    "anti_prune":              {"label": "Anti-Prune",               "count": 5, "seconds": 10},
-    "anti_member_role_update": {"label": "Anti-Member Role Update",  "count": 3, "seconds": 10},
-    "anti_channel_create":     {"label": "Anti-Channel Create",      "count": 3, "seconds": 10},
-    "anti_channel_update":     {"label": "Anti-Channel Update",      "count": 4, "seconds": 15},
-    "anti_channel_delete":     {"label": "Anti-Channel Delete",      "count": 2, "seconds": 10},
-    "anti_server_update":      {"label": "Anti-Server Update",       "count": 2, "seconds": 20},
-    "anti_role_create":        {"label": "Anti-Role Create",         "count": 3, "seconds": 10},
-    "anti_role_update":        {"label": "Anti-Role Update",         "count": 3, "seconds": 15},
-    "anti_role_delete":        {"label": "Anti-Role Delete",         "count": 2, "seconds": 10},
-    "anti_emoji_create":       {"label": "Anti-Emoji Create",        "count": 4, "seconds": 15},
-    "anti_emoji_update":       {"label": "Anti-Emoji Update",        "count": 4, "seconds": 15},
-    "anti_emoji_delete":       {"label": "Anti-Emoji Delete",        "count": 3, "seconds": 10},
-    "anti_sticker_create":     {"label": "Anti-Sticker Create",      "count": 4, "seconds": 15},
-    "anti_sticker_update":     {"label": "Anti-Sticker Update",      "count": 4, "seconds": 15},
-    "anti_sticker_delete":     {"label": "Anti-Sticker Delete",      "count": 3, "seconds": 10},
-    "anti_webhook_create":     {"label": "Anti-Webhook Create",      "count": 2, "seconds": 10},
-    "anti_webhook_update":     {"label": "Anti-Webhook Update",      "count": 3, "seconds": 15},
-    "anti_webhook_delete":     {"label": "Anti-Webhook Delete",      "count": 2, "seconds": 10},
-    "anti_everyone_ping":      {"label": "Anti-Everyone/Here Ping",  "count": 1, "seconds": 30},
+    "anti_ban":               {"label": "Anti-Ban",                 "count": 1, "seconds": 1},
+    "anti_unban":              {"label": "Anti-Unban",               "count": 1, "seconds": 1},
+    "anti_kick":               {"label": "Anti-Kick",                "count": 1, "seconds": 1},
+    "anti_bot":                {"label": "Anti-Bot",                 "count": 1, "seconds": 1},
+    "anti_prune":              {"label": "Anti-Prune",               "count": 1, "seconds": 1},
+    "anti_member_role_update": {"label": "Anti-Member Role Update",  "count": 1, "seconds": 1},
+    "anti_channel_create":     {"label": "Anti-Channel Create",      "count": 1, "seconds": 1},
+    "anti_channel_update":     {"label": "Anti-Channel Update",      "count": 1, "seconds": 1},
+    "anti_channel_delete":     {"label": "Anti-Channel Delete",      "count": 1, "seconds": 1},
+    "anti_server_update":      {"label": "Anti-Server Update",       "count": 1, "seconds": 1},
+    "anti_role_create":        {"label": "Anti-Role Create",         "count": 1, "seconds": 1},
+    "anti_role_update":        {"label": "Anti-Role Update",         "count": 1, "seconds": 1},
+    "anti_role_delete":        {"label": "Anti-Role Delete",         "count": 1, "seconds": 1},
+    "anti_emoji_create":       {"label": "Anti-Emoji Create",        "count": 1, "seconds": 1},
+    "anti_emoji_update":       {"label": "Anti-Emoji Update",        "count": 1, "seconds": 1},
+    "anti_emoji_delete":       {"label": "Anti-Emoji Delete",        "count": 1, "seconds": 1},
+    "anti_sticker_create":     {"label": "Anti-Sticker Create",      "count": 1, "seconds": 1},
+    "anti_sticker_update":     {"label": "Anti-Sticker Update",      "count": 1, "seconds": 1},
+    "anti_sticker_delete":     {"label": "Anti-Sticker Delete",      "count": 1, "seconds": 1},
+    "anti_webhook_create":     {"label": "Anti-Webhook Create",      "count": 1, "seconds": 1},
+    "anti_webhook_update":     {"label": "Anti-Webhook Update",      "count": 1, "seconds": 1},
+    "anti_webhook_delete":     {"label": "Anti-Webhook Delete",      "count": 1, "seconds": 1},
+    "anti_everyone_ping":      {"label": "Anti-Everyone/Here Ping",  "count": 1, "seconds": 1},
 }
 
 CATEGORIES = {
@@ -222,8 +237,8 @@ def initialize_database():
                 guild_id INTEGER NOT NULL,
                 module TEXT NOT NULL,
                 enabled INTEGER NOT NULL DEFAULT 0,
-                threshold_count INTEGER NOT NULL DEFAULT 3,
-                threshold_seconds INTEGER NOT NULL DEFAULT 10,
+                threshold_count INTEGER NOT NULL DEFAULT 1,
+                threshold_seconds INTEGER NOT NULL DEFAULT 1,
                 punishment TEXT,
                 PRIMARY KEY (guild_id, module)
             );
@@ -259,7 +274,30 @@ def initialize_database():
                 restored INTEGER NOT NULL DEFAULT 0,
                 created_at TEXT NOT NULL
             );
+
+            CREATE TABLE IF NOT EXISTS antinuke_migrations (
+                name TEXT PRIMARY KEY,
+                applied_at TEXT NOT NULL
+            );
         """)
+
+        # One-time migration: force every already-saved module threshold to
+        # 1 action / 1 second, matching the new MODULE_DEFS defaults above.
+        # Guarded by antinuke_migrations so it only ever runs once per bot
+        # database, even across restarts/redeploys — it will not re-stomp
+        # thresholds a server owner deliberately widens afterward.
+        already_applied = db.execute(
+            "SELECT 1 FROM antinuke_migrations WHERE name = ?",
+            ("instant_trigger_threshold_reset",),
+        ).fetchone()
+        if already_applied is None:
+            db.execute(
+                "UPDATE antinuke_modules SET threshold_count = 1, threshold_seconds = 1"
+            )
+            db.execute(
+                "INSERT INTO antinuke_migrations (name, applied_at) VALUES (?, ?)",
+                ("instant_trigger_threshold_reset", datetime.now(timezone.utc).isoformat()),
+            )
 
 
 def get_guild_config(guild_id):
