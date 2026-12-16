@@ -2,6 +2,7 @@
 import os
 import io
 import re
+import json
 import logging
 import sqlite3
 import discord
@@ -32,6 +33,28 @@ PING_ROLE_CONFIG_KEY = "ticket_ping_role_{category}"
 
 # Maximum messages included in a transcript.
 TRANSCRIPT_LIMIT = 500
+
+
+# ============================================================
+# STAFF APPLICATION CONFIGURATION
+# ============================================================
+
+# Per-guild config keys (via bot.get_config/set_config), same pattern as the ticket-ping-role
+# keys above.
+STAFFAPP_ENABLED_KEY = "staffapp_enabled"
+STAFFAPP_QUESTIONS_KEY = "staffapp_questions"
+STAFFAPP_CHANNEL_KEY = "staffapp_channel_id"
+STAFFAPP_ROLE_KEY = "staffapp_role_id"
+STAFFAPP_DELIVERY_KEY = "staffapp_delivery_mode"  # "channel" (default) or "dm"
+
+# Discord modals allow at most 5 components, so this is also the hard cap on questions.
+MAX_STAFFAPP_QUESTIONS = 5
+
+DEFAULT_STAFFAPP_QUESTIONS = [
+    "Why do you want to join the staff team?",
+    "How much time can you dedicate per week?",
+    "Do you have any prior moderation experience?",
+]
 
 
 # ============================================================
@@ -180,6 +203,82 @@ def remove_ticket(channel_id):
 
 
 # ============================================================
+# STAFF APPLICATION DATABASE
+# ============================================================
+
+def initialize_staffapp_database():
+    with get_db() as db:
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS vexor_staff_applications (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                guild_id INTEGER NOT NULL,
+                applicant_id INTEGER NOT NULL,
+                status TEXT NOT NULL DEFAULT 'pending',
+                reviewed_by INTEGER,
+                created_at TEXT NOT NULL
+            )
+        """)
+
+        db.execute("""
+            CREATE INDEX IF NOT EXISTS
+            idx_vexor_staffapp_pending
+            ON vexor_staff_applications (guild_id, applicant_id, status)
+        """)
+
+
+def has_pending_application(guild_id, applicant_id):
+    with get_db() as db:
+        return db.execute("""
+            SELECT 1 FROM vexor_staff_applications
+            WHERE guild_id = ? AND applicant_id = ? AND status = 'pending'
+            LIMIT 1
+        """, (guild_id, applicant_id)).fetchone() is not None
+
+
+def save_application(guild_id, applicant_id):
+    with get_db() as db:
+        cursor = db.execute("""
+            INSERT INTO vexor_staff_applications (
+                guild_id, applicant_id, status, created_at
+            )
+            VALUES (?, ?, 'pending', ?)
+        """, (
+            guild_id,
+            applicant_id,
+            datetime.now(timezone.utc).isoformat()
+        ))
+
+        return cursor.lastrowid
+
+
+def get_application(app_id):
+    with get_db() as db:
+        return db.execute(
+            "SELECT * FROM vexor_staff_applications WHERE id = ?",
+            (app_id,)
+        ).fetchone()
+
+
+def update_application(app_id, status, reviewed_by=None):
+    with get_db() as db:
+        db.execute("""
+            UPDATE vexor_staff_applications
+            SET status = ?, reviewed_by = ?
+            WHERE id = ?
+        """, (status, reviewed_by, app_id))
+
+
+def get_pending_applications():
+    """Every still-pending application across every guild, used on startup to
+    re-register a persistent Accept/Deny view for each one (see
+    VexorTickets.cog_load)."""
+    with get_db() as db:
+        return db.execute(
+            "SELECT id FROM vexor_staff_applications WHERE status = 'pending'"
+        ).fetchall()
+
+
+# ============================================================
 # PERMISSIONS
 # ============================================================
 
@@ -256,6 +355,60 @@ def ping_role_for(bot, guild, category_key):
         return guild.get_role(STAFF_ROLE_ID)
 
     return None
+
+
+def staffapp_is_enabled(bot, guild_id):
+    return bot.get_config(guild_id, STAFFAPP_ENABLED_KEY, "0") == "1"
+
+
+def get_staffapp_questions(bot, guild_id):
+    """Up to MAX_STAFFAPP_QUESTIONS configured questions, falling back to the
+    defaults above if none have been set yet or the stored value is invalid."""
+    raw = bot.get_config(guild_id, STAFFAPP_QUESTIONS_KEY, None)
+
+    if raw:
+        try:
+            data = json.loads(raw)
+        except (TypeError, ValueError):
+            data = None
+
+        if isinstance(data, list):
+            questions = [str(question).strip() for question in data if str(question).strip()]
+
+            if questions:
+                return questions[:MAX_STAFFAPP_QUESTIONS]
+
+    return list(DEFAULT_STAFFAPP_QUESTIONS)
+
+
+def staffapp_review_role(bot, guild):
+    """The extra role (besides administrators) allowed to accept/deny
+    applications, set with /staffapp_role. Returns None if none is configured
+    or the configured role no longer exists."""
+    raw = bot.get_config(guild.id, STAFFAPP_ROLE_KEY, None)
+
+    if raw:
+        try:
+            role = guild.get_role(int(raw))
+        except (TypeError, ValueError):
+            role = None
+
+        if role:
+            return role
+
+    return None
+
+
+def can_review_staffapp(member, bot):
+    if not isinstance(member, discord.Member):
+        return False
+
+    if member.guild_permissions.administrator:
+        return True
+
+    role = staffapp_review_role(bot, member.guild)
+
+    return bool(role and role in member.roles)
 
 
 def make_embed(guild, title, description, color=0x5865F2):
@@ -688,6 +841,7 @@ class TicketPanelView(discord.ui.View):
     def __init__(self):
         super().__init__(timeout=None)
         self.add_item(TicketSelect())
+        self.add_item(StaffApplicationButton())
 
 
 # ============================================================
@@ -929,6 +1083,358 @@ class TicketControls(discord.ui.View):
 
 
 # ============================================================
+# STAFF APPLICATION QUESTION CONFIGURATION MODAL
+# Used by /staffapp_questions (admin only).
+# ============================================================
+
+class StaffAppQuestionsModal(discord.ui.Modal):
+
+    def __init__(self, current_questions):
+        super().__init__(
+            title="Staff Application Questions",
+            timeout=600
+        )
+
+        self.inputs = []
+
+        for index in range(MAX_STAFFAPP_QUESTIONS):
+            default = current_questions[index] if index < len(current_questions) else ""
+
+            field = discord.ui.TextInput(
+                label=f"Question {index + 1}" + ("" if index == 0 else " (optional)"),
+                placeholder=(
+                    "e.g. Why do you want to join the staff team?"
+                    if index == 0 else
+                    "Leave blank to only use the questions above."
+                ),
+                default=default,
+                max_length=200,
+                required=(index == 0)
+            )
+
+            self.inputs.append(field)
+            self.add_item(field)
+
+    async def on_submit(self, interaction):
+        questions = [
+            field.value.strip()
+            for field in self.inputs
+            if field.value and field.value.strip()
+        ]
+
+        if not questions:
+            await interaction.response.send_message(
+                "You need at least one question.",
+                ephemeral=True
+            )
+            return
+
+        interaction.client.set_config(
+            interaction.guild_id,
+            STAFFAPP_QUESTIONS_KEY,
+            json.dumps(questions)
+        )
+
+        preview = "\n".join(
+            f"{index + 1}. {question}"
+            for index, question in enumerate(questions)
+        )
+
+        await interaction.response.send_message(
+            f"✅ Saved **{len(questions)}** staff application question(s):\n{preview}",
+            ephemeral=True
+        )
+
+
+# ============================================================
+# STAFF APPLICATION FORM MODAL
+# Shown to a member when they click the Staff Application button.
+# ============================================================
+
+class StaffApplicationModal(discord.ui.Modal):
+
+    def __init__(self, questions):
+        super().__init__(
+            title="Staff Application",
+            timeout=600
+        )
+
+        # Discord modals allow at most 5 components - questions is already
+        # capped by get_staffapp_questions(), this is just a second guard.
+        self.question_fields = []
+
+        for question in questions[:MAX_STAFFAPP_QUESTIONS]:
+            field = discord.ui.TextInput(
+                label=question[:45],
+                style=discord.TextStyle.paragraph,
+                min_length=2,
+                max_length=1000,
+                required=True
+            )
+
+            self.question_fields.append((question, field))
+            self.add_item(field)
+
+    async def on_submit(self, interaction):
+        await interaction.response.defer(ephemeral=True)
+
+        await submit_staff_application(interaction, self.question_fields)
+
+
+async def submit_staff_application(interaction, question_fields):
+    guild = interaction.guild
+    user = interaction.user
+
+    if guild is None:
+        await interaction.followup.send(
+            "Staff applications can only be submitted inside a server.",
+            ephemeral=True
+        )
+        return
+
+    if has_pending_application(guild.id, user.id):
+        await interaction.followup.send(
+            "You already have a pending staff application.",
+            ephemeral=True
+        )
+        return
+
+    app_id = save_application(guild.id, user.id)
+
+    embed = make_embed(
+        guild,
+        "📋 New Staff Application",
+        f"**Applicant:** {user.mention} (`{user.id}`)"
+    )
+
+    for question, field in question_fields:
+        embed.add_field(
+            name=question[:256],
+            value=field.value[:1024],
+            inline=False
+        )
+
+    embed.set_footer(text=f"Application #{app_id} • Vexor Staff Applications")
+
+    view = StaffApplicationReview(app_id)
+
+    delivery = interaction.client.get_config(guild.id, STAFFAPP_DELIVERY_KEY, "channel")
+    delivered = False
+
+    try:
+        if delivery == "dm":
+            role = staffapp_review_role(interaction.client, guild)
+            reviewers = {
+                member for member in guild.members
+                if not member.bot and (
+                    member.guild_permissions.administrator
+                    or (role and role in member.roles)
+                )
+            }
+
+            for member in reviewers:
+                try:
+                    await member.send(embed=embed, view=view)
+                    delivered = True
+                except discord.Forbidden:
+                    continue
+
+        else:
+            channel_id = interaction.client.get_config(guild.id, STAFFAPP_CHANNEL_KEY, None)
+            channel = guild.get_channel(int(channel_id)) if channel_id else None
+
+            if channel:
+                await channel.send(embed=embed, view=view)
+                delivered = True
+
+    except discord.HTTPException:
+        logger.exception(
+            "Failed to deliver staff application #%s in guild %s.",
+            app_id,
+            guild.id
+        )
+
+    if not delivered:
+        update_application(app_id, "error")
+
+        await interaction.followup.send(
+            "⚠️ Your application could not be delivered - no submissions "
+            "channel or reviewers are configured correctly. Please contact "
+            "an administrator.",
+            ephemeral=True
+        )
+        return
+
+    await interaction.followup.send(
+        "✅ Your staff application has been submitted. You will be notified "
+        "of the result.",
+        ephemeral=True
+    )
+
+
+# ============================================================
+# STAFF APPLICATION PANEL BUTTON
+# Always visible on the ticket panel; shows a locked message when
+# applications are turned off.
+# ============================================================
+
+class StaffApplicationButton(discord.ui.Button):
+
+    def __init__(self):
+        super().__init__(
+            label="Staff Application",
+            emoji="📋",
+            style=discord.ButtonStyle.secondary,
+            custom_id="vexor:staffapp:open"
+        )
+
+    async def callback(self, interaction):
+        guild = interaction.guild
+
+        if guild is None:
+            await interaction.response.send_message(
+                "Staff applications can only be opened inside a server.",
+                ephemeral=True
+            )
+            return
+
+        if not staffapp_is_enabled(interaction.client, guild.id):
+            await interaction.response.send_message(
+                "🔒 **Staff Application Locked**\n"
+                "Only administrators can open applications at this time.",
+                ephemeral=True
+            )
+            return
+
+        if has_pending_application(guild.id, interaction.user.id):
+            await interaction.response.send_message(
+                "You already have a pending staff application.",
+                ephemeral=True
+            )
+            return
+
+        questions = get_staffapp_questions(interaction.client, guild.id)
+
+        await interaction.response.send_modal(
+            StaffApplicationModal(questions)
+        )
+
+
+# ============================================================
+# STAFF APPLICATION REVIEW (ACCEPT / DENY)
+# One instance per application; its buttons encode the application id in
+# their custom_id so a fresh instance can be re-registered as persistent
+# after every restart (see VexorTickets.cog_load).
+# ============================================================
+
+class StaffApplicationReview(discord.ui.View):
+
+    def __init__(self, app_id):
+        super().__init__(timeout=None)
+        self.app_id = app_id
+
+        self.accept_button = discord.ui.Button(
+            label="Accept",
+            emoji="✅",
+            style=discord.ButtonStyle.success,
+            custom_id=f"vexor:staffapp:accept:{app_id}"
+        )
+        self.accept_button.callback = self._make_callback("accepted")
+        self.add_item(self.accept_button)
+
+        self.deny_button = discord.ui.Button(
+            label="Deny",
+            emoji="❌",
+            style=discord.ButtonStyle.danger,
+            custom_id=f"vexor:staffapp:deny:{app_id}"
+        )
+        self.deny_button.callback = self._make_callback("denied")
+        self.add_item(self.deny_button)
+
+    def _make_callback(self, decision):
+        async def callback(interaction):
+            await self._handle_decision(interaction, decision)
+
+        return callback
+
+    async def _handle_decision(self, interaction, decision):
+        guild = interaction.guild
+
+        if guild is None:
+            await interaction.response.send_message(
+                "This can only be used inside a server.",
+                ephemeral=True
+            )
+            return
+
+        if not can_review_staffapp(interaction.user, interaction.client):
+            await interaction.response.send_message(
+                "Only administrators (or the configured staff-application "
+                "role) can review applications.",
+                ephemeral=True
+            )
+            return
+
+        application = get_application(self.app_id)
+
+        if application is None:
+            await interaction.response.send_message(
+                "This application no longer exists.",
+                ephemeral=True
+            )
+            return
+
+        if application["status"] != "pending":
+            await interaction.response.send_message(
+                f"This application was already marked **{application['status']}**.",
+                ephemeral=True
+            )
+            return
+
+        update_application(self.app_id, decision, reviewed_by=interaction.user.id)
+
+        verdict_label = "✅ Accepted" if decision == "accepted" else "❌ Denied"
+        verdict_color = 0x3BA55D if decision == "accepted" else 0xED4245
+
+        if interaction.message.embeds:
+            embed = interaction.message.embeds[0]
+        else:
+            embed = make_embed(guild, "📋 Staff Application", "")
+
+        embed.color = verdict_color
+        embed.add_field(
+            name="Decision",
+            value=f"{verdict_label} by {interaction.user.mention}",
+            inline=False
+        )
+
+        self.accept_button.disabled = True
+        self.deny_button.disabled = True
+
+        try:
+            await interaction.response.edit_message(embed=embed, view=self)
+        except discord.HTTPException:
+            logger.exception(
+                "Could not update the message for staff application #%s.",
+                self.app_id
+            )
+
+        applicant = guild.get_member(application["applicant_id"])
+
+        if applicant:
+            try:
+                await applicant.send(
+                    embed=make_embed(
+                        guild,
+                        "📋 Staff Application Update",
+                        f"Your staff application in **{guild.name}** was **{decision}**."
+                    )
+                )
+            except discord.Forbidden:
+                pass
+
+
+# ============================================================
 # MAIN TICKET COG
 # ============================================================
 
@@ -937,11 +1443,20 @@ class VexorTickets(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
         initialize_database()
+        initialize_staffapp_database()
 
     async def cog_load(self):
         # Register persistent views after every restart.
         self.bot.add_view(TicketPanelView())
         self.bot.add_view(TicketControls())
+
+        # Staff-application review buttons encode the application's id in
+        # their custom_id (see StaffApplicationReview), so - unlike the two
+        # views above - a fresh instance has to be re-registered for every
+        # application still awaiting a decision, or their Accept/Deny
+        # buttons would stop responding after a restart.
+        for row in get_pending_applications():
+            self.bot.add_view(StaffApplicationReview(row["id"]))
 
     @app_commands.command(
         name="ticketpanel",
@@ -969,6 +1484,8 @@ class VexorTickets(commands.Cog):
                 "involving staff members.\n\n"
                 "💡 **General Support** — Get help with other "
                 "questions or problems.\n\n"
+                "📋 **Staff Application** — Apply to join the staff "
+                "team using the button below, when applications are open.\n\n"
                 "### Before Opening a Ticket\n"
                 "Please provide accurate information and any relevant "
                 "screenshots or evidence.\n\n"
@@ -1077,6 +1594,109 @@ class VexorTickets(commands.Cog):
         await interaction.response.send_message(
             f"🔔 **{category.name}** tickets will now ping {role.mention} "
             f"and grant that role access to the ticket.",
+            ephemeral=True
+        )
+
+    # ========================================================
+    # STAFF APPLICATION CONFIGURATION
+    # ========================================================
+
+    @app_commands.command(
+        name="staffapp_toggle",
+        description="Lock or unlock the staff application button on the ticket panel."
+    )
+    @app_commands.describe(enabled="Turn staff applications on (unlocked) or off (locked).")
+    @app_commands.checks.has_permissions(administrator=True)
+    @app_commands.guild_only()
+    async def staffapp_toggle(self, interaction: discord.Interaction, enabled: bool):
+        self.bot.set_config(
+            interaction.guild_id,
+            STAFFAPP_ENABLED_KEY,
+            "1" if enabled else "0"
+        )
+
+        state = "🔓 **unlocked** — members can now apply." if enabled else "🔒 **locked** — only administrators can open applications."
+
+        await interaction.response.send_message(
+            f"Staff applications are now {state}",
+            ephemeral=True
+        )
+
+    @app_commands.command(
+        name="staffapp_questions",
+        description="Set up to 5 questions asked on the staff application form."
+    )
+    @app_commands.checks.has_permissions(administrator=True)
+    @app_commands.guild_only()
+    async def staffapp_questions(self, interaction: discord.Interaction):
+        current = get_staffapp_questions(self.bot, interaction.guild_id)
+
+        await interaction.response.send_modal(
+            StaffAppQuestionsModal(current)
+        )
+
+    @app_commands.command(
+        name="staffapp_channel",
+        description="Choose the channel where finished staff applications are posted."
+    )
+    @app_commands.describe(channel="The channel submissions will be sent to.")
+    @app_commands.checks.has_permissions(administrator=True)
+    @app_commands.guild_only()
+    async def staffapp_channel(
+        self,
+        interaction: discord.Interaction,
+        channel: discord.TextChannel
+    ):
+        self.bot.set_config(interaction.guild_id, STAFFAPP_CHANNEL_KEY, channel.id)
+        self.bot.set_config(interaction.guild_id, STAFFAPP_DELIVERY_KEY, "channel")
+
+        await interaction.response.send_message(
+            f"📋 Staff applications will now be posted in {channel.mention}.",
+            ephemeral=True
+        )
+
+    @app_commands.command(
+        name="staffapp_dms",
+        description="Send staff applications straight to reviewers' DMs instead of a channel."
+    )
+    @app_commands.checks.has_permissions(administrator=True)
+    @app_commands.guild_only()
+    async def staffapp_dms(self, interaction: discord.Interaction):
+        self.bot.set_config(interaction.guild_id, STAFFAPP_DELIVERY_KEY, "dm")
+
+        await interaction.response.send_message(
+            "📋 Staff applications will now be DMed to administrators "
+            "(and the configured staff-application role, if any) instead "
+            "of posted in a channel. Use `/staffapp_channel` to switch back.",
+            ephemeral=True
+        )
+
+    @app_commands.command(
+        name="staffapp_role",
+        description="Choose which role (in addition to administrators) can accept or deny applications."
+    )
+    @app_commands.describe(role="Leave empty to restrict reviewing to administrators only.")
+    @app_commands.checks.has_permissions(administrator=True)
+    @app_commands.guild_only()
+    async def staffapp_role(
+        self,
+        interaction: discord.Interaction,
+        role: discord.Role = None
+    ):
+        if role is None:
+            self.bot.set_config(interaction.guild_id, STAFFAPP_ROLE_KEY, "")
+
+            await interaction.response.send_message(
+                "🔕 Only administrators can now review staff applications.",
+                ephemeral=True
+            )
+            return
+
+        self.bot.set_config(interaction.guild_id, STAFFAPP_ROLE_KEY, role.id)
+
+        await interaction.response.send_message(
+            f"🛡️ {role.mention} can now review staff applications, "
+            f"alongside administrators.",
             ephemeral=True
         )
 
