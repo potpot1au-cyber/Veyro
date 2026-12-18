@@ -5,7 +5,7 @@
 
   var css = document.createElement('style');
   css.textContent =
-    '.home-link{display:flex;align-items:center;gap:11px;padding:10px 14px;margin:8px 0 4px;border-radius:12px;' +
+    '.home-link{display:flex;align-items:center;gap:11px;padding:10px 14px;margin:0 0 12px;border-radius:12px;' +
     'color:#e9d5ff;font-weight:600;border:1px solid rgba(167,139,250,.25);background:rgba(139,92,246,.12);' +
     'transition:background .2s,border-color .2s,transform .2s;cursor:pointer;text-decoration:none}' +
     '.home-link:hover{background:rgba(139,92,246,.24);border-color:rgba(192,132,252,.55);transform:translateY(-1px)}' +
@@ -29,8 +29,10 @@
   function add() {
     var side = document.querySelector('.side');
     if (side && !side.querySelector('.home-link')) {
-      var user = side.querySelector('.user');
-      if (user) side.insertBefore(make(), user); else side.appendChild(make());
+      // Top of the sidebar, right under the logo, so it is always visible.
+      var brand = side.querySelector('.brand');
+      if (brand && brand.parentNode === side) side.insertBefore(make(), brand.nextSibling);
+      else side.insertBefore(make(), side.firstChild);
     }
     var card = document.querySelector('.login .card');
     if (card && !card.querySelector('.home-link')) card.appendChild(make());
