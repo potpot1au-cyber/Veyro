@@ -1,0 +1,107 @@
+/* =====================================================================
+   VEYRO THEME — restyle layer for the dashboard.
+   Loaded AFTER style.css. Only changes colours, spacing, radii, type and
+   effects; no class names, layout structure or behaviour are altered, so
+   app.js and every dashboard feature keep working exactly as before.
+   To revert: remove the <link> to theme.css from index.html.
+   ===================================================================== */
+:root{
+  --bg:#07050f;--s1:#0d0919;--s2:#130e26;--s3:#1b1436;
+  --line:rgba(167,139,250,.2);--text:#f4f1ff;--muted:#a8a1c4;
+  --red:#8b5cf6;--red2:#c084fc;--glow:rgba(139,92,246,.34);
+  --r:18px;
+  --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+}
+body{font-size:15px;
+  background-image:
+    radial-gradient(900px 520px at 85% -5%,rgba(139,92,246,.26),transparent 60%),
+    radial-gradient(700px 480px at -10% 40%,rgba(91,33,182,.2),transparent 60%),
+    radial-gradient(800px 500px at 60% 105%,rgba(139,92,246,.14),transparent 60%);
+}
+::selection{background:rgba(139,92,246,.45)}
+*{scrollbar-width:thin;scrollbar-color:rgba(139,92,246,.4) transparent}
+::-webkit-scrollbar{width:8px;height:8px}
+::-webkit-scrollbar-thumb{background:rgba(139,92,246,.35);border-radius:8px}
+
+/* ---------- brand / logo ---------- */
+.logo{font-size:0;color:transparent;
+  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cpath d='M8 14h24l18 44 18-44h24L62 90H38z' fill='white'/%3E%3C/svg%3E") center/58% no-repeat,
+    linear-gradient(135deg,#a855f7,#4c1d95);
+  box-shadow:0 8px 26px rgba(139,92,246,.5),inset 0 1px 0 rgba(255,255,255,.25)}
+.brand b{font-size:0;letter-spacing:0}
+.brand b::after{content:"Veyro";font-size:19px;font-weight:800;letter-spacing:.2px;color:#fff}
+.brand small{font-family:var(--mono);font-size:10.5px;letter-spacing:1.6px;text-transform:uppercase;margin-top:0}
+
+/* ---------- sidebar ---------- */
+.side{width:272px;padding:20px 14px;
+  background:linear-gradient(180deg,rgba(20,13,44,.92),rgba(7,5,15,.97));
+  border-right:1px solid var(--line);box-shadow:inset -1px 0 0 rgba(255,255,255,.02)}
+.guild-pick{border-radius:14px;background:rgba(255,255,255,.04)}
+.nav h6{font-family:var(--mono);font-size:10.5px;letter-spacing:2px;color:var(--red2);opacity:.85;margin:20px 12px 8px}
+.nav a{border-radius:12px;padding:10px 12px;color:#bdb6da;font-weight:500}
+.nav a:hover{background:rgba(139,92,246,.12)}
+.nav-ind{border-radius:12px;background:linear-gradient(90deg,rgba(139,92,246,.3),rgba(139,92,246,.06));box-shadow:inset 0 0 0 1px rgba(192,132,252,.25)}
+.user{border-top:1px solid var(--line)}
+
+/* ---------- page header ---------- */
+.main{padding-top:34px}
+.head{margin-bottom:26px}
+.head h1{font-size:32px;font-weight:800;letter-spacing:-.8px;
+  background:linear-gradient(90deg,#fff 30%,var(--red2));-webkit-background-clip:text;background-clip:text;color:transparent}
+.head p{font-size:14.5px}
+
+/* ---------- cards ---------- */
+.card{background:linear-gradient(180deg,rgba(255,255,255,.055),rgba(255,255,255,.02));
+  border:1px solid var(--line);border-radius:var(--r);padding:22px;
+  box-shadow:0 10px 40px rgba(0,0,0,.28);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+.card.hover:hover,.stat:hover{border-color:rgba(192,132,252,.55);box-shadow:0 14px 44px rgba(139,92,246,.22)}
+.card h3{font-size:16.5px;font-weight:700}
+.card .sub{font-size:13px}
+.grid{gap:18px}
+
+/* stat tiles: big mono numbers like the landing page */
+.stat{background:linear-gradient(160deg,rgba(139,92,246,.2),rgba(255,255,255,.02) 65%);padding:22px}
+.stat small{font-family:var(--mono);font-size:11px;letter-spacing:2px;color:var(--muted)}
+.stat b{font-family:var(--mono);font-size:38px;font-weight:700;color:#e9d5ff;margin-top:8px;letter-spacing:-1px}
+.stat::after{width:140px;height:140px;right:-40px;top:-40px;background:radial-gradient(rgba(139,92,246,.45),transparent 70%)}
+
+/* ---------- controls ---------- */
+.btn{border-radius:99px;padding:10px 20px;background:rgba(255,255,255,.05);border-color:var(--line)}
+.btn:hover{border-color:rgba(192,132,252,.5);background:rgba(139,92,246,.14)}
+.btn.red{background:linear-gradient(135deg,#8b5cf6,#5b21b6);border:1px solid rgba(192,132,252,.5);box-shadow:0 8px 28px rgba(139,92,246,.42)}
+.btn.red:hover{box-shadow:0 10px 38px rgba(139,92,246,.65)}
+.btn.sm{padding:7px 14px}
+.pill{font-family:var(--mono);font-size:12px;background:rgba(255,255,255,.05)}
+.pill.ok{background:rgba(74,222,128,.08);border-color:rgba(74,222,128,.3);color:#86efac}
+.badge{font-family:var(--mono);border-radius:8px}
+.tabs{border-radius:99px;padding:5px;background:rgba(255,255,255,.035)}
+.tabs button{border-radius:99px;padding:8px 17px}
+.tabs button.on{background:linear-gradient(135deg,#8b5cf6,#5b21b6)}
+.chip{background:rgba(255,255,255,.04)}
+input[type=text],input[type=number],input[type=search],select,textarea{background:rgba(5,3,12,.7);border-radius:12px;padding:10px 14px}
+.chgrid label{background:rgba(5,3,12,.6);border-radius:12px}
+.opt{padding:14px 0}
+.table th{font-family:var(--mono);letter-spacing:1.4px}
+.note{border-radius:14px}
+.empty{border:1px dashed var(--line);border-radius:14px;margin:6px 0;background:rgba(255,255,255,.015)}
+.bar{height:10px;background:rgba(255,255,255,.06)}
+.tooltip{background:#0b0716;border-color:var(--red2)}
+
+/* ---------- modals / toasts ---------- */
+.modal .card{background:linear-gradient(180deg,#171030,#0d0919);box-shadow:0 30px 90px rgba(0,0,0,.7),0 0 70px rgba(139,92,246,.2)}
+.toast{background:rgba(19,14,38,.95);border-radius:14px;backdrop-filter:blur(10px)}
+
+/* ---------- login ---------- */
+.login .card{border-radius:24px;box-shadow:0 30px 90px rgba(0,0,0,.65),0 0 110px rgba(139,92,246,.32)}
+.login .btn{border-radius:99px}
+
+/* ---------- phones ---------- */
+@media(max-width:900px){
+  .main{padding-top:20px}
+  .top{padding:10px 12px;margin:-8px 0 18px;border:1px solid var(--line);border-radius:16px;
+    background:rgba(19,14,38,.8);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
+  .top button{border-radius:12px}
+  .head h1{font-size:26px}
+  .stat b{font-size:32px}
+  .card{padding:18px}
+}
