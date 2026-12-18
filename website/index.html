@@ -90,11 +90,27 @@ h2{font-size:clamp(28px,4vw,42px);letter-spacing:-.8px;text-align:center;margin:
 .chart svg{width:100%;height:100%}
 .note{font-size:12px;color:var(--muted);margin-top:12px}
 /* stats */
-.stats{display:grid;grid-template-columns:repeat(4,1fr);border:1px solid var(--line);border-radius:var(--r);background:var(--card);backdrop-filter:blur(10px)}
-.stat{padding:28px 20px;text-align:center;border-right:1px solid var(--line)}
-.stat:last-child{border:0}
-.stat b{display:block;font-size:34px;font-weight:800;line-height:1.2}
-.stat span{color:var(--muted);font-size:14px}
+.mono{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+.stat{padding:22px 14px;text-align:center;border:1px solid var(--line);border-radius:16px;background:linear-gradient(180deg,rgba(139,92,246,.12),rgba(255,255,255,.02));transition:.25s}
+.stat:hover{border-color:rgba(192,132,252,.55);transform:translateY(-3px)}
+.stat b{display:block;font:700 32px/1.2 ui-monospace,"SF Mono",Menlo,Consolas,monospace;color:var(--v1)}
+.stat span{display:block;margin-top:4px;color:var(--muted);font:11.5px ui-monospace,Menlo,Consolas,monospace;letter-spacing:2px;text-transform:uppercase}
+.left{text-align:left!important;margin-left:0!important}
+.eyebrow.left{justify-content:flex-start;font-family:ui-monospace,Menlo,Consolas,monospace}.eyebrow.left::before,.eyebrow.left::after{display:none}
+.term{border:1px solid var(--line);border-radius:16px;background:rgba(10,6,22,.85);box-shadow:0 20px 60px rgba(0,0,0,.5),0 0 50px rgba(139,92,246,.12);overflow:hidden;max-width:860px}
+.tbar{display:flex;align-items:center;gap:7px;padding:12px 16px;border-bottom:1px solid var(--line);font:12px ui-monospace,Menlo,monospace;color:var(--muted)}
+.tbar i{width:11px;height:11px;border-radius:50%;background:#ff5f57}.tbar i:nth-child(2){background:#febc2e}.tbar i:nth-child(3){background:#28c840;margin-right:8px}
+.tbody{padding:22px 22px 26px;font-size:14px;line-height:1.75;color:#d9d3f2;display:grid;gap:14px}
+.tbody .h{color:var(--v1)}.tbody ul{list-style:none;padding:0;display:grid;gap:4px}
+.tbody li::before{content:"▸ ";color:var(--v2)}.tbody li b{color:#fff}
+.tbody code{background:rgba(139,92,246,.2);padding:1px 7px;border-radius:6px;color:#e9d5ff}
+.cur{display:inline-block;width:8px;height:16px;background:var(--v1);vertical-align:-3px;animation:blink 1s steps(1) infinite}
+@keyframes blink{50%{opacity:0}}
+.motes{position:fixed;inset:0;z-index:-1;pointer-events:none;overflow:hidden}
+.motes i{position:absolute;bottom:-10vh;border-radius:50%;background:radial-gradient(circle,rgba(192,132,252,.7),transparent 70%);opacity:0;animation:rise linear infinite}
+@keyframes rise{10%{opacity:.7}100%{transform:translateY(-115vh);opacity:0}}
+.motes i:nth-child(1){left:8%;width:8px;height:8px;animation-duration:18s}.motes i:nth-child(2){left:27%;width:5px;height:5px;animation-duration:14s;animation-delay:3s}.motes i:nth-child(3){left:46%;width:10px;height:10px;animation-duration:22s;animation-delay:1s}.motes i:nth-child(4){left:66%;width:6px;height:6px;animation-duration:16s;animation-delay:5s}.motes i:nth-child(5){left:85%;width:9px;height:9px;animation-duration:20s;animation-delay:2s}
 /* why */
 .why{display:grid;grid-template-columns:1fr 1fr;gap:44px;align-items:center}
 .why h2{text-align:left}.why .eyebrow{justify-content:flex-start}.why .eyebrow::before{display:none}
@@ -115,14 +131,14 @@ footer{border-top:1px solid var(--line);background:rgba(0,0,0,.3);padding:36px 0
 .hero{padding-top:40px;min-height:0;text-align:center}.lead{margin:0 auto}.cta{justify-content:center}
 .visual{max-width:380px;margin:0 auto;order:-1}
 .dash h2,.dash .eyebrow,.dash .sub,.why h2{text-align:center;justify-content:center}.dash .eyebrow::before{display:block}.why .eyebrow{justify-content:center}.why .eyebrow::before{display:block}
-.stats{grid-template-columns:repeat(2,1fr)}.stat:nth-child(2){border-right:0}.stat:nth-child(-n+2){border-bottom:1px solid var(--line)}
+.stats{grid-template-columns:repeat(2,1fr)}
 .menu{display:block}
 .links{position:absolute;top:68px;left:0;right:0;flex-direction:column;margin:0;padding:12px 20px 18px;background:rgba(7,5,15,.97);border-bottom:1px solid var(--line);display:none}
 .links.open{display:flex}.links a{padding:12px 14px}
 .nav .btn.sm{display:none}.links .btn{display:inline-flex;margin-top:8px}
 }
 @media(min-width:961px){.links .btn{display:none}}
-@media(max-width:560px){.grid{grid-template-columns:1fr}.mock{grid-template-columns:1fr}.side{display:none}.tiles{grid-template-columns:1fr 1fr}.stat b{font-size:28px}}
+@media(max-width:560px){.grid{grid-template-columns:1fr}.mock{grid-template-columns:1fr}.side{display:none}.tiles{grid-template-columns:1fr 1fr}.stat b{font-size:26px}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.reveal{opacity:1;transform:none}html{scroll-behavior:auto}}
 </style>
 </head>
@@ -131,6 +147,7 @@ footer{border-top:1px solid var(--line);background:rgba(0,0,0,.3);padding:36px 0
 <linearGradient id="vg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e9d5ff"/><stop offset=".45" stop-color="#a855f7"/><stop offset="1" stop-color="#4c1d95"/></linearGradient>
 <symbol id="vlogo" viewBox="0 0 100 100"><path d="M8 14h24l18 44 18-44h24L62 90H38z" fill="url(#vg)"/></symbol></defs></svg>
 
+<div class="motes" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
 <header><div class="wrap nav">
   <a class="brand" href="#home"><svg><use href="#vlogo"/></svg>Veyro</a>
   <button class="menu" id="menu" aria-label="Menu" aria-expanded="false">☰</button>
@@ -152,15 +169,38 @@ footer{border-top:1px solid var(--line);background:rgba(0,0,0,.3);padding:36px 0
   <div class="visual" aria-hidden="true"><div class="ring"></div><svg viewBox="0 0 100 100"><use href="#vlogo"/></svg></div>
 </div>
 
-<section id="about"><div class="wrap about reveal">
-  <div class="eyebrow">What is Veyro?</div>
-  <h2>One platform to run your whole server</h2>
-  <p class="sub" style="margin-bottom:0">Veyro is more than a moderation bot. It is an all-in-one Discord management platform: protection against raids and nukes, moderation tools, an AI chatbot with personalities, and a web dashboard to configure it all — without juggling five different bots.</p>
-  <div class="pills"><span>Protection</span><span>Moderation</span><span>AI</span><span>Management</span><span>Web dashboard</span></div>
+<div class="wrap" style="padding-bottom:20px">
+  <div class="stats reveal">
+    <div class="stat"><b id="sServers">—</b><span>Total Servers</span></div>
+    <div class="stat"><b id="sMembers">—</b><span>Total Members</span></div>
+    <div class="stat"><b id="sCommands">—</b><span>Commands</span></div>
+    <div class="stat"><b id="sUptime">—</b><span>Uptime</span></div>
+  </div>
+</div>
+<section id="about"><div class="wrap reveal">
+  <div class="eyebrow left">// README</div>
+  <h2 class="left">WHAT IS VEYRO?</h2>
+  <p class="sub left">Everything the bot does, in one scroll.</p>
+  <div class="term"><div class="tbar"><i></i><i></i><i></i>README.md</div>
+  <div class="tbody mono">
+    <p><b class="h">## VEYRO</b><br>An all-in-one Discord management platform: protection, moderation and AI, with a web dashboard to run it all from your browser.</p>
+    <div><b class="h">## What it does</b><ul>
+      <li><b>Stops raids.</b> Anti-Raid protection for your server.</li>
+      <li><b>Stops nukes.</b> Anti-Nuke guards against destructive changes.</li>
+      <li><b>Moderates.</b> Advanced and automated moderation, plus member management.</li>
+      <li><b>Chats.</b> An AI chatbot with AI personalities.</li>
+      <li><b>Manages.</b> Server configuration and utilities, all from the dashboard.</li></ul></div>
+    <div><b class="h">## Quick start</b><ul>
+      <li>Invite the bot and give it a role above the ones it should manage.</li>
+      <li>Open the <code>dashboard</code> and sign in with Discord.</li>
+      <li>Pick your server and switch on the features you want.</li></ul></div>
+    <div><b class="h">## Who can use the dashboard</b><br>Sign in with Discord to manage the servers you have access to.</div>
+    <span class="cur"></span>
+  </div></div>
 </div></section>
 
 <section id="features"><div class="wrap">
-  <div class="eyebrow">Features</div><h2>Everything your community needs</h2>
+  <div class="eyebrow mono">// FEATURES</div><h2>Everything your community needs</h2>
   <p class="sub">Four pillars, one bot, all managed from a single dashboard.</p>
   <div class="grid">
     <div class="card reveal"><div class="ico">🛡️</div><h3>Security &amp; Protection</h3><p>Keep your server safe from threats.</p><ul><li>Anti-Nuke</li><li>Anti-Raid</li><li>Server Security</li></ul></div>
@@ -186,25 +226,17 @@ footer{border-top:1px solid var(--line);background:rgba(0,0,0,.3);padding:36px 0
     </div>
   </div>
   <div class="reveal">
-    <div class="eyebrow">Dashboard</div><h2>Powerful <span class="grad">Dashboard</span></h2>
+    <div class="eyebrow mono">// DASHBOARD</div><h2>Powerful <span class="grad">Dashboard</span></h2>
     <p class="sub">Take full control of Veyro from your browser. Sign in with Discord, pick a server, and manage protection, moderation, AI and more — all in one place.</p>
     <a class="btn p" href="/dashboard">Open Dashboard →</a>
     <p class="note">Illustrative preview. Your real dashboard shows live data for your servers.</p>
   </div>
 </div></section>
 
-<section><div class="wrap">
-  <div class="stats reveal">
-    <div class="stat"><b id="sServers">—</b><span>Total Servers</span></div>
-    <div class="stat"><b id="sMembers">—</b><span>Total Members</span></div>
-    <div class="stat"><b id="sCommands">—</b><span>Commands</span></div>
-    <div class="stat"><b id="sUptime">—</b><span>Uptime</span></div>
-  </div>
-</div></section>
 
 <section id="why"><div class="wrap why">
   <div class="reveal">
-    <div class="eyebrow">Why Veyro?</div><h2>Built with passion, designed for you.</h2>
+    <div class="eyebrow mono">// WHY VEYRO</div><h2>Built with passion, designed for you.</h2>
     <ul class="checks"><li>Multiple features in one bot</li><li>Advanced server protection</li><li>AI-powered capabilities</li><li>Convenient dashboard management</li><li>Continuous improvements</li></ul>
     <a class="btn p" href="#" data-link="invite">Add Veyro Today →</a>
   </div>
