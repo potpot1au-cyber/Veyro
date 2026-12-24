@@ -47,6 +47,9 @@ STAFFAPP_CHANNEL_KEY = "staffapp_channel_id"
 STAFFAPP_ROLE_KEY = "staffapp_role_id"
 STAFFAPP_DELIVERY_KEY = "staffapp_delivery_mode"  # "channel" (default) or "dm"
 
+# Dropdown value for the staff application (not a ticket category).
+STAFFAPP_OPTION = "staff_application"
+
 # Discord modals allow at most 5 components, so this is also the hard cap on questions.
 MAX_STAFFAPP_QUESTIONS = 5
 
@@ -514,11 +517,12 @@ async def get_ticket_category(guild):
 # ============================================================
 
 async def create_ticket(interaction, category_key, details):
+    """The interaction must already be deferred, so all replies are followups."""
     guild = interaction.guild
     user = interaction.user
 
     if guild is None:
-        await interaction.response.send_message(
+        await interaction.followup.send(
             "Tickets can only be created inside a server.",
             ephemeral=True
         )
@@ -532,7 +536,7 @@ async def create_ticket(interaction, category_key, details):
         )
 
         if existing_channel:
-            await interaction.response.send_message(
+            await interaction.followup.send(
                 f"You already have a ticket: {existing_channel.mention}",
                 ephemeral=True
             )
@@ -544,7 +548,7 @@ async def create_ticket(interaction, category_key, details):
     category_data = TICKET_TYPES.get(category_key)
 
     if not category_data:
-        await interaction.response.send_message(
+        await interaction.followup.send(
             "Invalid ticket category.",
             ephemeral=True
         )
@@ -661,14 +665,14 @@ async def create_ticket(interaction, category_key, details):
             )
         )
 
-        await interaction.response.send_message(
+        await interaction.followup.send(
             f"Your ticket has been created: {channel.mention}",
             ephemeral=True
         )
 
     except discord.Forbidden:
         try:
-            await interaction.response.send_message(
+            await interaction.followup.send(
                 "I don't have sufficient Discord permissions to create "
                 "your ticket. Please contact a server administrator.",
                 ephemeral=True
@@ -699,13 +703,15 @@ async def create_ticket(interaction, category_key, details):
             )
 
         try:
-            await interaction.response.send_message(message, ephemeral=True)
+            await interaction.followup.send(message, ephemeral=True)
         except discord.HTTPException:
             logger.warning("Could not notify the user about a failed ticket creation.")
 
     except Exception as error:
+        logger.exception("Unexpected ticket-creation failure.")
+
         try:
-            await interaction.response.send_message(
+            await interaction.followup.send(
                 f"Ticket creation failed: {error}",
                 ephemeral=True
             )
@@ -769,6 +775,15 @@ class TicketSelect(discord.ui.Select):
                 )
             )
 
+        options.append(
+            discord.SelectOption(
+                label="Staff Application",
+                value=STAFFAPP_OPTION,
+                emoji="📋",
+                description="Apply to join the staff team when applications are open."
+            )
+        )
+
         super().__init__(
             placeholder="Choose a support department...",
             min_values=1,
@@ -779,6 +794,10 @@ class TicketSelect(discord.ui.Select):
 
     async def callback(self, interaction):
         category_key = self.values[0]
+
+        if category_key == STAFFAPP_OPTION:
+            await open_staff_application(interaction)
+            return
 
         if category_key not in TICKET_TYPES:
             await interaction.response.send_message(
@@ -841,7 +860,6 @@ class TicketPanelView(discord.ui.View):
     def __init__(self):
         super().__init__(timeout=None)
         self.add_item(TicketSelect())
-        self.add_item(StaffApplicationButton())
 
 
 # ============================================================
@@ -904,7 +922,11 @@ class TicketControls(discord.ui.View):
         )
 
         await interaction.response.send_message(
-            f"🙋 This ticket has been claimed by {interaction.user.mention}."
+            embed=make_embed(
+                interaction.guild,
+                "🙋 Ticket Claimed",
+                f"Claimed by {interaction.user.mention}."
+            )
         )
 
     @discord.ui.button(
@@ -935,6 +957,9 @@ class TicketControls(discord.ui.View):
             )
             return
 
+        # Long transcripts take more than Discord's 3 second reply window.
+        await interaction.response.defer(ephemeral=True)
+
         try:
             transcript = await generate_transcript(interaction.channel)
 
@@ -953,7 +978,7 @@ class TicketControls(discord.ui.View):
                 status="closed"
             )
 
-            await interaction.response.send_message(
+            await interaction.followup.send(
                 "🔒 Ticket closed. Here is the conversation transcript.",
                 file=transcript,
                 ephemeral=True
@@ -972,7 +997,7 @@ class TicketControls(discord.ui.View):
             )
 
         except discord.Forbidden:
-            await interaction.response.send_message(
+            await interaction.followup.send(
                 "I lack permission to close this ticket.",
                 ephemeral=True
             )
@@ -1030,7 +1055,12 @@ class TicketControls(discord.ui.View):
             )
 
             await interaction.response.send_message(
-                f"🔓 Ticket reopened by {interaction.user.mention}."
+                embed=make_embed(
+                    interaction.guild,
+                    "🔓 Ticket Reopened",
+                    f"Reopened by {interaction.user.mention}.",
+                    color=0x3BA55D
+                )
             )
 
         except discord.Forbidden:
@@ -1060,8 +1090,24 @@ class TicketControls(discord.ui.View):
 
         channel = interaction.channel
 
+        await interaction.response.defer(ephemeral=True)
+
         try:
             transcript = await generate_transcript(channel)
+
+            # DM the transcript: a reply inside this channel vanishes with it.
+            try:
+                await interaction.user.send(
+                    f"🗑️ Transcript of deleted ticket #{channel.name}.",
+                    file=transcript
+                )
+            except discord.HTTPException:
+                await interaction.followup.send(
+                    "I couldn't DM you the transcript, so the ticket was "
+                    "not deleted. Enable DMs from this server and try again.",
+                    ephemeral=True
+                )
+                return
 
             await channel.delete(
                 reason=f"Ticket deleted by {interaction.user}"
@@ -1069,14 +1115,8 @@ class TicketControls(discord.ui.View):
 
             remove_ticket(channel.id)
 
-            await interaction.response.send_message(
-                "🗑️ Ticket deleted. The transcript is attached.",
-                file=transcript,
-                ephemeral=True
-            )
-
         except discord.Forbidden:
-            await interaction.response.send_message(
+            await interaction.followup.send(
                 "I lack permission to delete this ticket.",
                 ephemeral=True
             )
@@ -1148,7 +1188,7 @@ class StaffAppQuestionsModal(discord.ui.Modal):
 
 # ============================================================
 # STAFF APPLICATION FORM MODAL
-# Shown to a member when they click the Staff Application button.
+# Shown to a member when they pick Staff Application in the dropdown.
 # ============================================================
 
 class StaffApplicationModal(discord.ui.Modal):
@@ -1203,7 +1243,7 @@ async def submit_staff_application(interaction, question_fields):
 
     embed = make_embed(
         guild,
-        "📋 New Staff Application",
+        "📋 Staff Application",
         f"**Applicant:** {user.mention} (`{user.id}`)"
     )
 
@@ -1214,7 +1254,7 @@ async def submit_staff_application(interaction, question_fields):
             inline=False
         )
 
-    embed.set_footer(text=f"Application #{app_id} • Vexor Staff Applications")
+    embed.set_footer(text=f"{guild.name} • Vexor Support • Application #{app_id}")
 
     view = StaffApplicationReview(app_id)
 
@@ -1273,51 +1313,41 @@ async def submit_staff_application(interaction, question_fields):
 
 
 # ============================================================
-# STAFF APPLICATION PANEL BUTTON
-# Always visible on the ticket panel; shows a locked message when
+# OPEN STAFF APPLICATION
+# Picked from the ticket panel dropdown; shows a locked message when
 # applications are turned off.
 # ============================================================
 
-class StaffApplicationButton(discord.ui.Button):
+async def open_staff_application(interaction):
+    guild = interaction.guild
 
-    def __init__(self):
-        super().__init__(
-            label="Staff Application",
-            emoji="📋",
-            style=discord.ButtonStyle.secondary,
-            custom_id="vexor:staffapp:open"
+    if guild is None:
+        await interaction.response.send_message(
+            "Staff applications can only be opened inside a server.",
+            ephemeral=True
         )
+        return
 
-    async def callback(self, interaction):
-        guild = interaction.guild
-
-        if guild is None:
-            await interaction.response.send_message(
-                "Staff applications can only be opened inside a server.",
-                ephemeral=True
-            )
-            return
-
-        if not staffapp_is_enabled(interaction.client, guild.id):
-            await interaction.response.send_message(
-                "🔒 **Staff Application Locked**\n"
-                "Only administrators can open applications at this time.",
-                ephemeral=True
-            )
-            return
-
-        if has_pending_application(guild.id, interaction.user.id):
-            await interaction.response.send_message(
-                "You already have a pending staff application.",
-                ephemeral=True
-            )
-            return
-
-        questions = get_staffapp_questions(interaction.client, guild.id)
-
-        await interaction.response.send_modal(
-            StaffApplicationModal(questions)
+    if not staffapp_is_enabled(interaction.client, guild.id):
+        await interaction.response.send_message(
+            "🔒 **Staff Application Locked**\n"
+            "Only administrators can open applications at this time.",
+            ephemeral=True
         )
+        return
+
+    if has_pending_application(guild.id, interaction.user.id):
+        await interaction.response.send_message(
+            "You already have a pending staff application.",
+            ephemeral=True
+        )
+        return
+
+    questions = get_staffapp_questions(interaction.client, guild.id)
+
+    await interaction.response.send_modal(
+        StaffApplicationModal(questions)
+    )
 
 
 # ============================================================
@@ -1358,6 +1388,8 @@ class StaffApplicationReview(discord.ui.View):
         return callback
 
     async def _handle_decision(self, interaction, decision):
+        # In DM delivery mode there is no guild on the interaction, so this
+        # keeps the original server-only rule.
         guild = interaction.guild
 
         if guild is None:
@@ -1427,7 +1459,8 @@ class StaffApplicationReview(discord.ui.View):
                     embed=make_embed(
                         guild,
                         "📋 Staff Application Update",
-                        f"Your staff application in **{guild.name}** was **{decision}**."
+                        f"Your staff application in **{guild.name}** was **{decision}**.",
+                        color=verdict_color
                     )
                 )
             except discord.Forbidden:
@@ -1485,7 +1518,7 @@ class VexorTickets(commands.Cog):
                 "💡 **General Support** — Get help with other "
                 "questions or problems.\n\n"
                 "📋 **Staff Application** — Apply to join the staff "
-                "team using the button below, when applications are open.\n\n"
+                "team when applications are open.\n\n"
                 "### Before Opening a Ticket\n"
                 "Please provide accurate information and any relevant "
                 "screenshots or evidence.\n\n"
@@ -1603,7 +1636,7 @@ class VexorTickets(commands.Cog):
 
     @app_commands.command(
         name="staffapp_toggle",
-        description="Lock or unlock the staff application button on the ticket panel."
+        description="Lock or unlock staff applications on the ticket panel."
     )
     @app_commands.describe(enabled="Turn staff applications on (unlocked) or off (locked).")
     @app_commands.checks.has_permissions(administrator=True)
