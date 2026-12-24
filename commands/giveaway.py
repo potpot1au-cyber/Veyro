@@ -1,4 +1,4 @@
-"""/giveaway create - button giveaways that survive restarts."""
+"""/giveaway create and reroll - button giveaways that survive restarts."""
 
 import logging
 import os
@@ -108,6 +108,11 @@ class Giveaway(commands.Cog):
             user_id INTEGER NOT NULL,
             PRIMARY KEY (message_id, user_id)
         );
+        CREATE TABLE IF NOT EXISTS giveaway_winners (
+            message_id INTEGER NOT NULL,
+            user_id INTEGER NOT NULL,
+            PRIMARY KEY (message_id, user_id)
+        );
         """)
         self.view = GiveawayView(self)
 
@@ -190,6 +195,87 @@ class Giveaway(commands.Cog):
             f"Giveaway started: {message.jump_url}", ephemeral=True
         )
 
+    @giveaway.command(
+        name="reroll",
+        description="Draw new winners for an ended giveaway."
+    )
+    @app_commands.describe(
+        message="The giveaway's message link or ID",
+        winners="How many new winners to draw"
+    )
+    @app_commands.checks.has_permissions(manage_guild=True)
+    async def reroll(
+        self,
+        interaction: discord.Interaction,
+        message: str,
+        winners: app_commands.Range[int, 1, 20] = 1
+    ):
+        async def reply(text):
+            await interaction.response.send_message(text, ephemeral=True)
+
+        match = re.search(r"(\d{15,20})/?$", message.strip())
+
+        if not match:
+            return await reply("Give me the giveaway's message link or ID.")
+
+        row = self.db.execute(
+            "SELECT * FROM giveaways WHERE message_id=?",
+            (int(match.group(1)),)
+        ).fetchone()
+
+        # Only giveaways that belong to this server can be rerolled.
+        channel = row and interaction.guild.get_channel(row["channel_id"])
+
+        if not channel:
+            return await reply("I can't find that giveaway in this server.")
+
+        if not row["ended"]:
+            return await reply("That giveaway hasn't ended yet.")
+
+        pool = [
+            entry["user_id"]
+            for entry in self.db.execute(
+                "SELECT user_id FROM giveaway_entries WHERE message_id=? "
+                "AND user_id NOT IN (SELECT user_id FROM giveaway_winners "
+                "WHERE message_id=?)",
+                (row["message_id"], row["message_id"])
+            )
+        ]
+
+        if not pool:
+            return await reply("There's nobody left to draw from.")
+
+        picked = random.SystemRandom().sample(pool, min(winners, len(pool)))
+        names = ", ".join(f"<@{user_id}>" for user_id in picked)
+
+        await interaction.response.defer(ephemeral=True)
+
+        try:
+            await channel.get_partial_message(row["message_id"]).reply(
+                f"Reroll! Congratulations {names}! You won **{row['prize']}**.",
+                allowed_mentions=discord.AllowedMentions(
+                    everyone=False, roles=False, users=True
+                )
+            )
+        except discord.HTTPException:
+            return await interaction.followup.send(
+                "I couldn't post the reroll. Check that the giveaway message "
+                "still exists and that I can send messages there.",
+                ephemeral=True
+            )
+
+        self.save_winners(row["message_id"], picked)
+
+        await interaction.followup.send("Rerolled.", ephemeral=True)
+
+    def save_winners(self, message_id, user_ids):
+        with self.db:
+            self.db.executemany(
+                "INSERT OR IGNORE INTO giveaway_winners (message_id, user_id) "
+                "VALUES (?, ?)",
+                [(message_id, user_id) for user_id in user_ids]
+            )
+
     async def finish(self, row):
         channel = (
             self.bot.get_channel(row["channel_id"])
@@ -230,6 +316,8 @@ class Giveaway(commands.Cog):
                     everyone=False, roles=False, users=True
                 )
             )
+
+            self.save_winners(row["message_id"], picked)
 
     def mark_ended(self, message_id):
         with self.db:
